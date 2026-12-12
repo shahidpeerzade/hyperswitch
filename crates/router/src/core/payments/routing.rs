@@ -1,4 +1,6 @@
 use hyperswitch_domain_models::mandates;
+#[cfg(feature = "v1")]
+pub mod maintenance_window;
 #[cfg(all(test, feature = "v1"))]
 mod tests;
 mod transformers;

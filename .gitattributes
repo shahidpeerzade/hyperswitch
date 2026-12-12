@@ -1,2 +1,4 @@
 * text=auto
 *.patch text eol=lf
+scripts/test-maintenance-windows.sh text eol=lf
+scripts/maintenance-window-demo.sh text eol=lf

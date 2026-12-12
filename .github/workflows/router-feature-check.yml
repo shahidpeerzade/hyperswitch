@@ -1,0 +1,104 @@
+# TEMPORARY: one-off compile check of the router for the connector maintenance-window change.
+# Runs only on pushes to feature/custom-routing, on a GitHub-hosted runner. Delete after use.
+name: tmp-router-check
+
+on:
+  push:
+    branches:
+      - feature/custom-routing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-router-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUSTUP_MAX_RETRIES: 10
+  RUST_BACKTRACE: short
+  CARGO_BUILD_JOBS: 1
+
+jobs:
+  router-check:
+    name: cargo check -p router --lib (Rust 1.100.1, 1 job)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Runner resources (before cleanup)
+        run: |
+          nproc
+          free -h
+          swapon --show || true
+          df -h / /mnt || df -h /
+
+      - name: Free disk space (remove unused SDKs only)
+        run: |
+          # Android SDK, .NET SDK and Haskell (GHC/ghcup) are not used by this build.
+          # CodeQL and all other preinstalled tools are left in place.
+          for dir in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
+            if [ -d "$dir" ]; then
+              sudo du -sh "$dir" || true
+              sudo rm -rf "$dir"
+            else
+              echo "not present: $dir"
+            fi
+          done
+
+      - name: Runner resources (after cleanup)
+        run: df -h / /mnt || df -h /
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned as in actions.lock)
+        with:
+          persist-credentials: false
+
+      - name: Confirm the checked-out commit contains the maintenance-window change
+        run: |
+          git log -1 --format='%H %s'
+          test -f crates/router/src/core/payments/routing/maintenance_window.rs
+          grep -q 'pub mod maintenance_window;' crates/router/src/core/payments/routing.rs
+          grep -q 'async fn load_maintenance_window_config' crates/router/src/core/payments.rs
+          echo "maintenance-window sources present"
+
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Install protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b # v3.0.0 (pinned as in actions.lock)
+        with:
+          version: "23.x"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Show protoc version
+        run: protoc --version
+
+      - name: Confirm router feature resolution (v1 on, v2 off)
+        run: |
+          # Resolved features of the router package for `-p router` with its default features.
+          # The change is gated on `feature = "v1"`; `v1` and `v2` are mutually exclusive.
+          cargo tree --locked -p router -e features -i router --prefix none > router-features.txt
+          sort -u router-features.txt
+          grep -Eq '^[[:space:]]*router feature "v1"' router-features.txt
+          if grep -Eq '^[[:space:]]*router feature "v2"' router-features.txt; then
+            echo "router feature v2 is enabled; the v1 code would not be checked" >&2
+            exit 1
+          fi
+          echo "router: v1 enabled, v2 not enabled"
+
+      - name: cargo check -p router --lib
+        run: cargo check -p router --lib --locked -j 1
+
+      - name: Runner resources (after build)
+        if: always()
+        run: |
+          df -h / /mnt || df -h /
+          du -sh target ~/.cargo/registry ~/.cargo/git 2>/dev/null || true
+          free -h

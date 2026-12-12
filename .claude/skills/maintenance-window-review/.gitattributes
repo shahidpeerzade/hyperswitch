@@ -1,0 +1,3 @@
+# The harness files run inside a Linux container (bash, cargo), so they are always checked out with
+# LF line endings, whatever core.autocrlf is set to.
+harness/** text eol=lf

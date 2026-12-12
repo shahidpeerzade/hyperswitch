@@ -1,3 +1,91 @@
+# Take-home: connector maintenance-window routing
+
+This fork adds **connector maintenance windows** to Hyperswitch's v1 payment routing. A merchant declares
+daily UTC windows per merchant connector account. During a window that account is moved behind the
+others and removed from the auto-retry list, as long as another usable connector remains. If every
+usable connector is in maintenance, the original order is kept. Design and trade-offs:
+[DECISIONS.md](DECISIONS.md). Full design and validation record:
+[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
+The upstream Hyperswitch README follows after this section, unchanged.
+
+## Status: read first
+
+| Check | Result |
+|---|---|
+| 46 unit tests of the routing module (`scripts/test-maintenance-windows.sh`) | **Passed, 46 of 46** (2026-12-12), run with `bash scripts/test-maintenance-windows.sh` from the bundled repository harness. This covers the pure module only, not the router integration. |
+| Router build containing the change | **Not verified. The router integration has not been compiled.** A local build ran out of memory while compiling `diesel` (9 GB limit). A temporary hosted check, `.github/workflows/tmp-router-check.yml`, runs `cargo check -p router --lib` when this branch is pushed; it has not run yet. |
+| Demo against a running router | **Not run.** `scripts/maintenance-window-demo.sh` is written from the source but has never been executed, because no router build containing this change has completed. |
+
+## Run the unit tests (one command; Docker only, no router build)
+
+```bash
+bash scripts/test-maintenance-windows.sh            # the 46 unit tests
+bash scripts/test-maintenance-windows.sh --clippy   # Clippy with -D warnings, then the tests
+```
+
+This compiles the real module and test files outside the router crate, using the harness in
+`.claude/skills/maintenance-window-review/harness`. It does **not** compile the `decide_connector`
+integration in `crates/router/src/core/payments.rs`. The first run downloads the `rust:1.100.1` image
+and the crates it needs.
+
+## Running the router with this change (source build required)
+
+The prebuilt images used by `docker-compose.yml` are upstream releases and do **not** contain this
+change, so a demo needs the router built from this branch. `docker-compose-development.yml` does that
+(`cargo run --bin router`):
+
+```bash
+docker compose --file docker-compose-development.yml up -d
+curl --head http://localhost:8080/health
+```
+
+Be aware before starting:
+
+- Hyperswitch's own docs estimate about 30 minutes for the first compile (`docs/try_local_system.md`).
+- On the development machine the build could not complete: compiling `diesel` exceeded the 9 GB
+  memory available to Docker. Whether the router builds with this change is pending the hosted check
+  (`.github/workflows/tmp-router-check.yml`), which has not run yet.
+- No build containing this change has completed yet, so it is not known whether the integration
+  compiles.
+
+`docker-compose-development.yml` starts the router with `config/docker_compose.toml`. That config
+enables the dummy connector (`[dummy_connector] enabled = true`), which provides the `fauxpay` and
+`stripe_test` connectors used by the demo. It has no `[open_router]` section, so
+`static_routing_enabled` and `dynamic_routing_enabled` default to false and routing decisions stay
+in Hyperswitch rather than the external decision engine.
+
+Once a router built from this branch is running, `bash scripts/maintenance-window-demo.sh` (needs
+`curl` and `jq`) creates a throwaway merchant with two dummy connectors and priority routing, makes
+four payments with and without maintenance windows, prints which connector took each one, and then
+deletes what the API allows. It has not been run yet.
+
+## Configure maintenance windows
+
+Windows are stored per profile in the existing `configs` table, through the admin `/configs` API:
+
+```bash
+curl -X POST http://localhost:8080/configs/ \
+  -H 'Content-Type: application/json' -H 'Authorization: admin-api-key=test_admin' \
+  -d '{"key": "connector_maintenance_windows_<profile_id>",
+       "value": "{\"windows\":[{\"merchant_connector_id\":\"<mca_id>\",\"start_utc\":\"01:00\",\"end_utc\":\"03:00\"}]}"}'
+```
+
+- Times are UTC `HH:MM`, half-open `[start, end)`. A window may cross midnight; `start == end` is rejected.
+- Unknown fields, or any invalid window, reject the whole config; payments are then routed normally
+  and an error is logged.
+- Windows do not apply to straight-through routing or to processor-payment-token payments.
+
+## Where the code is
+
+- `crates/router/src/core/payments/routing/maintenance_window.rs`: the pure logic
+- `crates/router/src/core/payments/routing/tests/maintenance_window.rs`: 46 unit tests
+- `crates/router/src/core/payments.rs`: the integration in v1 `decide_connector` (search for
+  "Connector maintenance windows, step 0")
+- `.claude/skills/maintenance-window-review/`: the Claude Code skill used to review and validate this change
+
+---
+
 <p align="center">
   <img src="./docs/imgs/hyperswitch-logo-dark.svg#gh-dark-mode-only" alt="Hyperswitch-Logo" width="40%" />
   <img src="./docs/imgs/hyperswitch-logo-light.svg#gh-light-mode-only" alt="Hyperswitch-Logo" width="40%" />

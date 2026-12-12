@@ -12974,6 +12974,58 @@ where
 
     core_routing::log_connectors("eligibility", &final_connectors);
 
+    // Connector maintenance windows, step 0: every account in an active window, from one UTC
+    // clock read. Empty when the payment is skipped or the profile has no usable config.
+    let maintenance_ids = if routing::maintenance_window::should_apply_maintenance_windows(
+        has_straight_through_routing,
+        payment_data.get_recurring_details(),
+    ) {
+        load_maintenance_window_config(&state, business_profile.get_id())
+            .await
+            .map(|config| {
+                routing::maintenance_window::active_maintenance_ids(
+                    &config,
+                    common_utils::date_time::now().time(),
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        HashSet::new()
+    };
+
+    // Step 1: stable demotion, so the first attempt goes to an account outside maintenance
+    // whenever one exists. `order_changed` is only logged.
+    let final_connectors = if maintenance_ids.is_empty() {
+        final_connectors
+    } else {
+        // Counted before demotion: how many of this payment's connectors are in maintenance, as
+        // opposed to `maintenance_ids.len()`, which also counts accounts not in this list.
+        let routed_in_maintenance_count = final_connectors
+            .iter()
+            .filter(|choice| {
+                routing::maintenance_window::is_account_in_maintenance(
+                    choice.merchant_connector_id.as_ref(),
+                    &maintenance_ids,
+                )
+            })
+            .count();
+        let (reordered, order_changed) = routing::maintenance_window::demote_maintenance_connectors(
+            final_connectors,
+            &maintenance_ids,
+        );
+        logger::info!(
+            profile_id = %business_profile.get_id().get_string_repr(),
+            maintenance_account_count = maintenance_ids.len(),
+            routed_in_maintenance_count,
+            order_changed,
+            "connector maintenance windows active"
+        );
+        if order_changed {
+            core_routing::log_connectors("maintenance_window", &reordered);
+        }
+        reordered
+    };
+
     let connector_data = final_connectors
         .into_iter()
         .map(|conn| {
@@ -12991,7 +13043,7 @@ where
 
     payment_data.set_routing_approach_in_attempt(Some(routing_approach));
 
-    plan_payment_execution_after_routing(
+    let connector_call_type = plan_payment_execution_after_routing(
         &state,
         payment_data,
         routing_data,
@@ -13001,8 +13053,71 @@ where
         business_profile.is_connector_agnostic_mit_enabled,
         business_profile.is_network_tokenization_enabled,
     )
-    .await
-    .map(|connector| (connector, false))
+    .await?;
+
+    // Step 2: after mandate filtering and expansion, drop accounts in maintenance from the retry
+    // list. Gated on the complete `maintenance_ids` set, never on `order_changed`. The list is
+    // left unchanged when its first entry is in maintenance, which also keeps it whole when
+    // every entry is in maintenance.
+    let connector_call_type = match connector_call_type {
+        ConnectorCallType::Retryable(connectors) if !maintenance_ids.is_empty() => {
+            let is_in_maintenance = |entry: &api::ConnectorRoutingData| {
+                routing::maintenance_window::is_account_in_maintenance(
+                    entry.connector_data.merchant_connector_id.as_ref(),
+                    &maintenance_ids,
+                )
+            };
+            // Read before filtering. When true the list is kept whole, so this payment goes to a
+            // connector in maintenance (the all-in-maintenance fallback).
+            let first_entry_in_maintenance = connectors.first().is_some_and(&is_in_maintenance);
+            let (connectors, excluded_count) =
+                routing::maintenance_window::exclude_when_alternative_exists(
+                    connectors,
+                    is_in_maintenance,
+                );
+            logger::info!(
+                profile_id = %business_profile.get_id().get_string_repr(),
+                first_entry_in_maintenance,
+                excluded_count,
+                remaining_count = connectors.len(),
+                "connector maintenance windows: retry list checked"
+            );
+            ConnectorCallType::Retryable(connectors)
+        }
+        other => other,
+    };
+
+    Ok((connector_call_type, false))
+}
+
+/// Reads the profile's connector maintenance windows from the `configs` table (cached).
+/// Fails open: a missing, unreadable or invalid config means no maintenance windows.
+#[cfg(feature = "v1")]
+async fn load_maintenance_window_config(
+    state: &SessionState,
+    profile_id: &id_type::ProfileId,
+) -> Option<routing::maintenance_window::MaintenanceWindowConfig> {
+    let key = routing::maintenance_window::maintenance_windows_config_key(profile_id);
+    match state.store.find_config_by_key_optional(&key).await {
+        Ok(Some(config)) => routing::maintenance_window::parse_maintenance_config(&config.config)
+            .inspect_err(|error| {
+                logger::error!(
+                    error = %error,
+                    config_key = %key,
+                    "connector maintenance window config is invalid, ignoring it"
+                );
+            })
+            .ok(),
+        Ok(None) => None,
+        Err(error) => {
+            logger::error!(
+                error = ?error,
+                config_key = %key,
+                "failed to read connector maintenance window config, ignoring it"
+            );
+            None
+        }
+    }
 }
 
 #[cfg(feature = "v1")]

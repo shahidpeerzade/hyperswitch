@@ -1,0 +1,62 @@
+# Throwaway test harness. Compiles the real maintenance-window module and its tests from the
+# read-only Hyperswitch checkout mounted at /app, without the router crate (and without diesel).
+[package]
+name = "mw_harness"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.94.1"
+publish = false
+
+[dependencies]
+api_models = { path = "/app/crates/api_models", features = ["v1"] }
+common_utils = { path = "/app/crates/common_utils" }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+thiserror = "1.0.69"
+time = "0.3.41"
+
+[dev-dependencies]
+euclid = { path = "/app/crates/euclid" }
+time = { version = "0.3.41", features = ["macros"] }
+
+# Copied from the Hyperswitch root Cargo.toml [workspace.lints.*], which router inherits.
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+
+[lints.clippy]
+as_conversions = "warn"
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+expect_used = "warn"
+fn_params_excessive_bools = "warn"
+index_refutable_slice = "warn"
+indexing_slicing = "warn"
+large_futures = "warn"
+missing_panics_doc = "warn"
+mod_module_files = "warn"
+out_of_bounds_indexing = "warn"
+panic = "warn"
+panic_in_result_fn = "warn"
+panicking_unwrap = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+trivially_copy_pass_by_ref = "warn"
+unimplemented = "warn"
+unnecessary_self_imports = "warn"
+unreachable = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+use_self = "warn"
+wildcard_dependencies = "warn"
+option_map_unit_fn = "allow"
+
+# Copied verbatim from the Hyperswitch root Cargo.toml: [profile] and [patch] only apply from the
+# root of the workspace being built, so they are not inherited by this separate harness.
+[profile.dev]
+debug = false
+
+[patch.crates-io]
+hyperswitch_masking = { git = "https://github.com/juspay/framework-libs-rs", rev = "f1c0ee2abdb56d0aec81c2bf13f2026ecaa010f6" }
