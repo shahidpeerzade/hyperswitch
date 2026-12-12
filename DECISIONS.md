@@ -31,8 +31,11 @@ in advance, and neither euclid rules (no time-of-day input) nor any health mecha
 - **PII in logs:** the new logs carry counts, flags, the profile ID and the config key only.
 
 ## What's broken or hacky
-- **The router integration has never been compiled.** The local build ran out of memory (diesel,
-  9 GB); a temporary hosted check is set up but has not run. There is no working demo yet.
+- **The integration compiles but has not been run.** The local build ran out of memory (diesel,
+  9 GB). On GitHub Actions, `cargo check -p router --lib --locked` passed with the change (18m54s),
+  so the router library compiles. That is compilation only: no router integration tests were run,
+  no runnable router was started, and the payment demo (`scripts/maintenance-window-demo.sh`) has
+  not been executed.
 - The unit tests run in a harness that compiles the module outside the router; there is no
   `decide_connector`-level test.
 - **Mandate validation can move (F1):** on token-based MIT, demotion changes which mandate is
@@ -46,7 +49,8 @@ Time zones and days of week, write-time validation, a dedicated API or UI, metri
 paths that bypass the hook (pre-determined, pre-routing, sessions, external-3DS retry expansion).
 
 ## With another 4 hours
-1. Get the router compiled (hosted check) and run a demo end to end.
+1. Build and start a router from this branch, run `scripts/maintenance-window-demo.sh` end to end,
+   and run the router's existing tests.
 2. Add a `decide_connector`-level test with a mocked config store.
 3. Cache the parsed config and validate configs on write.
 4. Fix F1: skip demotion, or validate across mandate entries, for token-based MIT.
