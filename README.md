@@ -14,8 +14,8 @@ The upstream Hyperswitch README follows after this section, unchanged.
 | Check | Result |
 |---|---|
 | 46 unit tests of the routing module (`scripts/test-maintenance-windows.sh`) | **Passed, 46 of 46** (2026-12-12), run with `bash scripts/test-maintenance-windows.sh` from the bundled repository harness. This covers the pure module only, not the router integration. |
-| Router build containing the change | **Not verified. The router integration has not been compiled.** A local build ran out of memory while compiling `diesel` (9 GB limit). A temporary hosted check, `.github/workflows/tmp-router-check.yml`, runs `cargo check -p router --lib` when this branch is pushed; it has not run yet. |
-| Demo against a running router | **Not run.** `scripts/maintenance-window-demo.sh` is written from the source but has never been executed, because no router build containing this change has completed. |
+| Router library compilation with the change | **Passed on GitHub Actions** (`.github/workflows/router-feature-check.yml`, 18m54s): `cargo check -p router --lib --locked` with the default v1 features, so the integration in `payments.rs` compiles. This is compilation only: no router integration tests were run, and no router was started. A local build had earlier run out of memory while compiling `diesel` (9 GB limit). |
+| Demo against a running router | **Not run.** `scripts/maintenance-window-demo.sh` has been written but never executed. No runnable router containing this change has been built and started locally. |
 
 ## Run the unit tests (one command; Docker only, no router build)
 
@@ -44,10 +44,10 @@ Be aware before starting:
 
 - Hyperswitch's own docs estimate about 30 minutes for the first compile (`docs/try_local_system.md`).
 - On the development machine the build could not complete: compiling `diesel` exceeded the 9 GB
-  memory available to Docker. Whether the router builds with this change is pending the hosted check
-  (`.github/workflows/tmp-router-check.yml`), which has not run yet.
-- No build containing this change has completed yet, so it is not known whether the integration
-  compiles.
+  memory available to Docker. The router library has since compiled with this change on GitHub
+  Actions (`cargo check -p router --lib`, `.github/workflows/router-feature-check.yml`).
+- That check only compiles the code. A full router build, the router's integration tests and a
+  running router with this change have not been tried.
 
 `docker-compose-development.yml` starts the router with `config/docker_compose.toml`. That config
 enables the dummy connector (`[dummy_connector] enabled = true`), which provides the `fauxpay` and

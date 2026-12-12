@@ -1,6 +1,6 @@
-# TEMPORARY: one-off compile check of the router for the connector maintenance-window change.
-# Runs only on pushes to feature/custom-routing, on a GitHub-hosted runner. Delete after use.
-name: tmp-router-check
+# Router library compile check (`cargo check -p router --lib`) for the connector maintenance-window
+# feature. Runs only on pushes to feature/custom-routing, on a GitHub-hosted runner.
+name: Router feature check
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tmp-router-check-${{ github.ref }}
+  group: router-feature-check-${{ github.ref }}
   cancel-in-progress: true
 
 env:
