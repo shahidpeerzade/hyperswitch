@@ -1,0 +1,1275 @@
+  ⎿  Referenced file ..\..\..\..\AppData\Local\Temp\claude\s\364184171825\scratc
+     hpad\readme_section.md
+  ⎿  Referenced file scripts\test-maintenance-windows.sh
+  ⎿  Referenced file DECISIONS.md
+  ⎿  Referenced file IMPLEMENTATION_PLAN.md
+  ⎿  Referenced file .claude\skills\maintenance-window-review\.gitattributes
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● I made the documentation and test-script changes. Nothing was run, staged,
+  committed or pushed, and no Rust files changed. The README and DECISIONS.md
+  are written for the Techdome reviewers.
+
+  - README: a new section is added at the top. The upstream text below it is
+    byte-for-byte unchanged. Line endings stay CRLF, matching the existing
+    working copy.
+  - DECISIONS.md: 55 lines, 531 words, so about one page. The process note is
+    your wording, unchanged.
+  - scripts/test-maintenance-windows.sh: created but not run. It is not marked
+    executable, so the README calls it with bash.
+  - IMPLEMENTATION_PLAN.md: only the admin-auth paragraph at line 171 changed in
+    this step.
+  - scripts/maintenance-window-demo.sh: not created.
+  - Whitespace: git diff --check passes.
+
+  Complete diff
+
+  README.md, DECISIONS.md and the test script:
+
+  diff --git a/README.md b/README.md
+  index e2a6486ed..d6404f7c8 100644
+  --- a/README.md
+  +++ b/README.md
+  @@ -1,3 +1,81 @@
+  +# Take-home: connector maintenance-window routing
+  +
+  +This fork adds **connector maintenance windows** to Hyperswitch's v1 payment
+  routing. A merchant declares
+  +daily UTC windows per merchant connector account. During a window that
+  account is moved behind the
+  +others and removed from the auto-retry list, as long as another usable
+  connector remains. If every
+  +usable connector is in maintenance, the original order is kept. Design and
+  trade-offs:
+  +[DECISIONS.md](DECISIONS.md). Full design and validation record:
+  +[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+  +
+  +The upstream Hyperswitch README follows after this section, unchanged.
+  +
+  +## Status: read first
+  +
+  +| Check | Result |
+  +|---|---|
+  +| 46 unit tests of the routing module (`scripts/test-maintenance-windows.sh`)
+  | **Not yet run from the bundled repository harness.** An identical copy of
+  the harness, run outside the repository during development, passed 46 of 46. |
+  +| Router build containing the change | **Not verified. The router integration
+  has not been compiled.** A local build ran out of memory while compiling
+  `diesel` (9 GB limit). A temporary hosted check,
+  `.github/workflows/tmp-router-check.yml`, runs `cargo check -p router --lib`
+  when this branch is pushed; it has not run yet. |
+  +| Demo against a running router | **Not run.** No router build containing
+  this change has completed, and the demo script has not been written yet. |
+  +
+  +## Run the unit tests (one command; Docker only, no router build)
+  +
+  +```bash
+  +bash scripts/test-maintenance-windows.sh            # the 46 unit tests
+  +bash scripts/test-maintenance-windows.sh --clippy   # Clippy with -D
+  warnings, then the tests
+  +```
+  +
+  +This compiles the real module and test files outside the router crate, using
+  the harness in
+  +`.claude/skills/maintenance-window-review/harness`. It does **not** compile
+  the `decide_connector`
+  +integration in `crates/router/src/core/payments.rs`. The first run downloads
+  the `rust:1.100.1` image
+  +and the crates it needs.
+  +
+  +## Running the router with this change (source build required)
+  +
+  +The prebuilt images used by `docker-compose.yml` are upstream releases and do
+  **not** contain this
+  +change, so a demo needs the router built from this branch.
+  `docker-compose-development.yml` does that
+  +(`cargo run --bin router`):
+  +
+  +```bash
+  +docker compose --file docker-compose-development.yml up -d
+  +curl --head http://localhost:8080/health
+  +```
+  +
+  +Be aware before starting:
+  +
+  +- Hyperswitch's own docs estimate about 30 minutes for the first compile
+  (`docs/try_local_system.md`).
+  +- On the development machine (Docker Desktop on WSL2, 10 GB), the build could
+  not complete: compiling
+  +  `diesel` exceeded a 9 GB container limit. Allow Docker more memory than
+  that.
+  +- No build containing this change has completed yet, so it is not known
+  whether the integration
+  +  compiles.
+  +
+  +A scripted demo will be added once the API calls it needs are verified
+  against the source.
+  +
+  +## Configure maintenance windows
+  +
+  +Windows are stored per profile in the existing `configs` table, through the
+  admin `/configs` API:
+  +
+  +```bash
+  +curl -X POST http://localhost:8080/configs/ \
+  +  -H 'Content-Type: application/json' -H 'Authorization:
+  admin-api-key=test_admin' \
+  +  -d '{"key": "connector_maintenance_windows_<profile_id>",
+  +       "value": "{\"windows\":[{\"merchant_connector_id\":\"<mca_id>\",\"star
+  t_utc\":\"01:00\",\"end_utc\":\"03:00\"}]}"}'
+  +```
+  +
+  +- Times are UTC `HH:MM`, half-open `[start, end)`. A window may cross
+  midnight; `start == end` is rejected.
+  +- Unknown fields, or any invalid window, reject the whole config; payments
+  are then routed normally
+  +  and an error is logged.
+  +- Windows do not apply to straight-through routing or to
+  processor-payment-token payments.
+  +
+  +## Where the code is
+  +
+  +- `crates/router/src/core/payments/routing/maintenance_window.rs`: the pure
+  logic
+  +- `crates/router/src/core/payments/routing/tests/maintenance_window.rs`: 46
+  unit tests
+  +- `crates/router/src/core/payments.rs`: the integration in v1
+  `decide_connector` (search for
+  +  "Connector maintenance windows, step 0")
+  +- `.claude/skills/maintenance-window-review/`: the Claude Code skill used to
+  review and validate this change
+  +
+  +---
+  +
+   <p align="center">
+     <img src="./docs/imgs/hyperswitch-logo-dark.svg#gh-dark-mode-only"
+  alt="Hyperswitch-Logo" width="40%" />
+     <img src="./docs/imgs/hyperswitch-logo-light.svg#gh-light-mode-only"
+  alt="Hyperswitch-Logo" width="40%" />
+  diff --git a/DECISIONS.md b/DECISIONS.md
+  new file mode 100644
+  --- /dev/null
+  +++ b/DECISIONS.md
+  @@ -0,0 +1,55 @@
+  +# Decisions: connector maintenance-window routing
+  +
+  +## What I built
+  +Per-profile, daily UTC maintenance windows per merchant connector account
+  (MCA), stored in
+  +Hyperswitch's existing `configs` table. During a window, v1 routing moves the
+  account behind the
+  +others and drops it from the auto-retry list, as long as another usable
+  connector remains.
+  +
+  +**Why:** Hyperswitch fails over only after a failed attempt (GSM retry).
+  Planned maintenance is known
+  +in advance, and neither euclid rules (no time-of-day input) nor any health
+  mechanism can express it.
+  +
+  +## Key decisions
+  +- **Two steps around execution planning.** Demote (stable partition) *before*
+  +  `plan_payment_execution_after_routing`, so the first attempt goes
+  elsewhere. Exclude from the
+  +  `Retryable` list *after* it, because the mandate path drops connectors that
+  cannot serve the
+  +  mandate; excluding earlier could turn a payable MIT into a configuration
+  error.
+  +- **One maintenance set gates both steps**, not "did anything move": `[B, A]`
+  with A in maintenance
+  +  moves nothing, but A must still leave the retry list (found in design
+  review, revision 3).
+  +- **The first entry is never removed.** `routed_through` and the mandate
+  reference were planned
+  +  against it. If it is in maintenance, every connector is, and the payment
+  proceeds in original order.
+  +- **Fail open.** A missing, invalid or unreadable config means normal routing
+  plus an error log.
+  +- **Skipped** for straight-through routing (explicit merchant choice) and
+  processor payment tokens
+  +  (the token belongs to one processor).
+  +- **No new endpoint or migration**: the existing admin `/configs` API; strict
+  validation at read time.
+  +- **Pure module** with the time passed in: 46 unit tests, including every
+  minute of the day against
+  +  a reference model.
+  +
+  +## Production concerns addressed
+  +- **Retry storms:** accounts in maintenance stop receiving auto-retries when
+  an alternative exists.
+  +- **PII in logs:** the new logs carry counts, flags, the profile ID and the
+  config key only.
+  +
+  +## What's broken or hacky
+  +- **The router integration has never been compiled.** The local build ran out
+  of memory (diesel,
+  +  9 GB); a temporary hosted check is set up but has not run. There is no
+  working demo yet.
+  +- The unit tests run in a harness that compiles the module outside the
+  router; there is no
+  +  `decide_connector`-level test.
+  +- **Mandate validation can move (F1):** on token-based MIT, demotion changes
+  which mandate is
+  +  validated first, which can fail with `MandateValidationFailed` before any
+  attempt. Documented, not
+  +  fixed, because the fix belongs in mandate routing.
+  +- **Per-payment parsing (F2):** only the raw config is cached; an invalid
+  config logs an error on
+  +  every payment. Not load-tested.
+  +
+  +## Skipped deliberately
+  +Time zones and days of week, write-time validation, a dedicated API or UI,
+  metrics, the v2 API, and
+  +paths that bypass the hook (pre-determined, pre-routing, sessions,
+  external-3DS retry expansion).
+  +
+  +## With another 4 hours
+  +1. Get the router compiled (hosted check) and run a demo end to end.
+  +2. Add a `decide_connector`-level test with a mocked config store.
+  +3. Cache the parsed config and validate configs on write.
+  +4. Fix F1: skip demotion, or validate across mandate entries, for token-based
+  MIT.
+  +5. Expose the decision in a routing-trace response field.
+  +
+  +## Process note
+  +`IMPLEMENTATION_PLAN.md` records the design decisions and subsequent
+  revisions. It was updated
+  +during implementation to include validation results and known limitations.
+  diff --git a/scripts/test-maintenance-windows.sh
+  b/scripts/test-maintenance-windows.sh
+  new file mode 100644
+  --- /dev/null
+  +++ b/scripts/test-maintenance-windows.sh
+  @@ -0,0 +1,31 @@
+  +#!/usr/bin/env bash
+  +# One-command unit tests for the connector maintenance-window routing module.
+  +#
+  +# Compiles crates/router/src/core/payments/routing/maintenance_window.rs and
+  its unit tests in the
+  +# isolated harness bundled with the maintenance-window-review skill, inside
+  Docker. The harness
+  +# does not build the router crate (or diesel), so this needs no full router
+  build.
+  +# It does NOT compile or test the decide_connector integration in
+  crates/router/src/core/payments.rs.
+  +#
+  +# Usage:   scripts/test-maintenance-windows.sh [--clippy]
+  +# Needs:   Docker. The first run downloads the Rust image and crates (network
+  required);
+  +#          later runs reuse the named cache volumes.
+  +set -euo pipefail
+  +
+  +cd "$(dirname "$0")/.."
+  +# Docker Desktop on Windows (Git Bash) needs a C:/... path; `pwd -W` gives
+  it. Elsewhere, pwd.
+  +REPO="$(pwd -W 2>/dev/null || pwd)"
+  +HARNESS="$REPO/.claude/skills/maintenance-window-review/harness"
+  +
+  +CARGO_CMD='cargo test --locked -j 1'
+  +if [ "${1:-}" = "--clippy" ]; then
+  +  CARGO_CMD='rustup component add clippy && cargo clippy --locked -j 1
+  --all-targets -- -D warnings && cargo test --locked -j 1'
+  +fi
+  +
+  +MSYS_NO_PATHCONV=1 docker run --rm --memory 4g \
+  +  -v "$REPO:/app:ro" \
+  +  -v "$HARNESS:/harness" \
+  +  -v hs-mw-cargo-registry:/usr/local/cargo/registry \
+  +  -v hs-mw-cargo-git:/usr/local/cargo/git \
+  +  -v hs-mw-target:/target \
+  +  -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=1 \
+  +  -w /harness rust:1.100.1 bash -c "$CARGO_CMD"
+
+  IMPLEMENTATION_PLAN.md, line 171 (the only change in this step):
+
+  @@ -168,7 +168,7 @@
+   ### API usage (existing endpoints, `crates/router/src/routes/app.rs:2421`)
+
+  -All calls use the admin API key (`api-key` header). In dev it is `test_admin`
+  (`config/development.toml:190`, `config/docker_compose.toml:119`).
+  +All calls use the admin API key, sent as `Authorization: admin-api-key=<key>`
+  (`AdminApiAuth`, which delegates to `V2AdminApiAuth`:
+  `crates/router/src/services/authentication.rs:1757`, reading the
+  `Authorization` header at `2261-2264`). In dev the key is `test_admin`
+  (`config/development.toml:190`, `config/docker_compose.toml:119`). The
+  `/configs` routes also accept an internal API key in the `x-internal-api-key`
+  header (`InternalApiKeyAuth`, `authentication.rs:2792`).
+
+  The plan is untracked, so git diff doesn't cover it. I compared it against my
+  backup copy, which also shows the opening-paragraph change you approved last
+  turn.
+
+  git status
+
+  modified:   README.md                                         (+78 / -0)
+  modified:   crates/router/src/core/payments.rs                (+118 / -3,
+  unchanged this step)
+  modified:   crates/router/src/core/payments/routing.rs        (+2, unchanged)
+  modified:   crates/router/src/core/payments/routing/tests.rs  (+1, unchanged)
+  Untracked:  .claude/  .github/workflows/tmp-router-check.yml  DECISIONS.md
+  IMPLEMENTATION_PLAN.md
+              crates/.../routing/maintenance_window.rs
+  crates/.../routing/tests/maintenance_window.rs
+              scripts/test-maintenance-windows.sh
+
+  Only four files in the repo changed in this step: README.md, DECISIONS.md,
+  IMPLEMENTATION_PLAN.md and the test script.
+
+  What the source shows for the demo script
+
+  All paths below are under crates/ unless they say otherwise. "Admin key" means
+  the header Authorization: admin-api-key=<key>; "merchant key" means the
+  api-key header.
+
+  Area: Create merchant
+  What the source shows: POST /accounts (router/src/routes/app.rs:2191),
+    handled by merchant_account_create (router/src/routes/admin.rs:210-248).
+    It accepts the admin key. The body is MerchantAccountCreate
+    (api_models/src/admin.rs:54); it rejects unknown fields, and only
+    merchant_id is required. The response is MerchantAccountResponse
+    (api_models/src/admin.rs:670), which includes merchant_id and
+    default_profile (line 749). A default profile is created when
+    primary_business_details is left out (router/src/core/admin.rs:764-823).
+  ────────────────────────────────────────
+  Area: Create API key
+  What the source shows: POST /api_keys/{merchant_id} (app.rs:2510-2512),
+    handled by api_key_create (router/src/routes/api_keys.rs:13). It accepts
+    the admin key. The body is CreateApiKeyRequest
+    (api_models/src/api_keys.rs:10, rejects unknown fields): name, an optional
+    description, and expiration, which can be "never" (lines 171-174). The
+    response contains key_id (line 33) and api_key (line 53).
+  ────────────────────────────────────────
+  Area: Create connector account
+  What the source shows: POST /account/{merchant_id}/connectors (app.rs:2255),
+    handled by connector_create (router/src/routes/admin.rs:575). It needs the
+    merchant key, or a dashboard login (JWT). The body is
+    MerchantConnectorCreate (api_models/src/admin.rs:1255, rejects unknown
+    fields). connector_type and connector_name are required. profile_id,
+    connector_label, connector_account_details, payment_methods_enabled (type
+    at line 2321), test_mode and disabled are optional. The connector names
+    fauxpay and stripe_test come from euclid/src/enums.rs:206 and :214 and
+    common_enums/src/connector_enums.rs:45 and :53. The response includes
+    merchant_connector_id.
+  ────────────────────────────────────────
+  Area: Create and activate priority routing
+  What the source shows: Create: POST /routing (app.rs:1283-1291), handled by
+    routing_create_config (router/src/routes/routing.rs:56), with the merchant
+    key. The body is RoutingConfigRequest (api_models/src/routing.rs:60), with
+    algorithm: {"type":"priority","data":[...]} (lines 623-631). Each entry is
+    either a connector name or {connector, merchant_connector_id} (lines
+    486-495). An empty list is rejected (line 682). The response is
+    RoutingDictionaryRecord (line 844), whose id is the algorithm ID.
+    Activate: POST /routing/{algorithm_id}/activate (app.rs:1469-1473),
+    handled by routing_link_config (routes/routing.rs:155). The body is
+    RoutingActivatePayload (api_models/src/routing.rs:232); all its fields are
+    optional, so {} should be accepted.
+  ────────────────────────────────────────
+  Area: Configs
+  What the source shows: app.rs:2421-2429 defines POST /configs/ plus GET,
+    POST (update) and DELETE on /configs/{key}. Handlers are in
+    router/src/routes/configs.rs (create at line 17, update at 57, delete at
+    81). They accept the admin key; GET also accepts x-internal-api-key.
+    Create takes {key, value}; update takes {value} because the key comes from
+    the path (router/src/types/api/configs.rs). All of them return {key,
+    value} (router/src/core/configs.rs:22, :46, :58).
+  ────────────────────────────────────────
+  Area: Payment response
+  What the source shows: POST /payments (app.rs:1137), handled by
+    payments_create (router/src/routes/payments.rs:66), with the merchant key.
+    The response is PaymentsResponse (api_models/src/payments.rs:7717 onward).
+    The selected connector shows in connector (line 7801) and
+    merchant_connector_id (8125). attempt_count (8116) and attempts show
+    retries.
+
+  Not yet confirmed in the source. I will check these before writing the demo
+  and will not guess them:
+  - Payment request fields. I have not read which fields PaymentsRequest
+    requires. The only working example is
+    scripts/hyperswitch-explore.sh:1395-1430.
+  - Dummy connectors. Whether fauxpay or stripe_test pass connector eligibility
+    with the dev config.
+  - Connector response type. api_models/src/admin.rs has two
+    MerchantConnectorResponse definitions (lines 1702 and 1788). I haven't
+    confirmed which one v1 uses.
+  - Activate response. I haven't read what the activate call returns.
+
+  Other example request bodies are in scripts/hyperswitch-explore.sh (lines
+  978-986, 1146-1175, 1264 onward and 1351) and in
+  cypress-tests/cypress/support/commands.js:64-69 and
+  cypress-tests/cypress/e2e/spec/Routing/00001-DefaultRouting.cy.js:97-110.
+
+  Can the demo clean up after itself?
+
+  Only partly.
+
+  - Merchant delete removes little. DELETE /accounts/{id} (app.rs:2209,
+    router/src/routes/admin.rs:549, core logic in router/src/core/admin.rs:1435)
+    removes the merchant account and its key store, and revokes its API keys.
+    It does not remove profiles, connector accounts, routing algorithms,
+    payments or the maintenance config.
+  - What the script can delete explicitly:
+    - the maintenance config, with DELETE /configs/{key};
+    - each connector account, with DELETE /account/{mid}/connectors/{mca}
+      (app.rs:2262, admin.rs:940, admin key);
+    - the API key, with DELETE /api_keys/{mid}/{key_id}.
+  - What stays: routing algorithms can only be deactivated (POST
+    /routing/deactivate, around app.rs:1319); I found no delete endpoint for
+    them. Payments, and the profile records, remain.
+  - Safe on a local dev database: giving each run its own merchant_id keeps the
+    demo away from other merchants' data.
+
+  Should I go ahead with the next steps?
+  1. Run bash scripts/test-maintenance-windows.sh once in Docker, and update the
+     README test status only if all 46 tests pass.
+  2. Check the four unconfirmed API details in the source, then write
+     scripts/maintenance-window-demo.sh without running it.
+
+> Proceed with the two next steps, with these conditions:
+
+  1. Small documentation corrections
+  - In DECISIONS.md, narrow the "Retry storms" statement. Say that maintenance
+  accounts are excluded from auto-retries when an alternative exists; do not
+  imply this solves general retry storms.
+  - In README.md, replace the instruction to allow Docker more memory with an
+  accurate warning: the local build exceeded the available 9 GB Docker limit,
+  and the hosted check is pending. Do not recommend increasing WSL memory.
+
+  2. Run the isolated harness once
+  - Run exactly: bash scripts/test-maintenance-windows.sh
+  - This is the only Docker/test command approved in this step.
+  - Do not run Clippy, a router build, Docker Compose, or any other tests.
+  - Do not delete or prune Docker volumes, caches, or images.
+  - If it fails, stop and report the exact error. Do not troubleshoot by
+  launching additional builds.
+  - If all 46 tests pass, update the README to record that the bundled
+  repository harness passed.
+
+  3. Verify and create the demo script
+  Inspect the source and existing examples to confirm the four outstanding
+  details:
+  - Required PaymentsRequest fields and a valid payment request.
+  - Whether fauxpay and stripe_test pass connector eligibility in the
+  development configuration.
+  - Which MerchantConnectorResponse type is used by the v1 connector-create
+  handler.
+  - The actual priority-routing activation response.
+
+  Then create scripts/maintenance-window-demo.sh only if those details are
+  sufficiently verified. Cite exact source file paths and line numbers in your
+  report. If a required detail cannot be verified, do not guess or write that
+  part of the script.
+
+  For the demo script:
+  - Make it safe to run repeatedly using a unique merchant ID.
+  - Clean up what can safely be deleted.
+  - Clearly report resources that cannot be deleted.
+  - Do not execute the demo.
+
+  Restrictions: Do not change Rust implementation files. Do not run a full
+  router build. Do not stage, commit, or push anything.
+
+  Show me the complete diff and updated Git status, report the test result and
+  source references, then stop for review.
+
+● Starting the one approved harness run in the background, then doing the
+  documentation fixes and source checks while it runs.
+
+  Searched for 1 pattern, read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Update(DECISIONS.md)
+  ⎿  Added 3 lines, removed 1 line
+      25    a reference model.
+      26 
+      27  ## Production concerns addressed
+      28 -- **Retry storms:** accounts in maintenance stop receiving auto
+         --retries when an alternative exists.                           
+      28 +- **Retries into known maintenance:** an account in a maintenan
+         +ce window is excluded from the                                 
+      29 +  auto-retry list when another usable connector remains. This d
+         +oes not address retry storms in                                
+      30 +  general (no rate limits, back-off or health tracking).       
+      31  - **PII in logs:** the new logs carry counts, flags, the profil
+          e ID and the config key only.
+      32 
+      33  ## What's broken or hacky
+
+● Update(README.md)
+  ⎿  Added 3 lines, removed 2 lines
+      43  Be aware before starting:
+      44 
+      45  - Hyperswitch's own docs estimate about 30 minutes for the firs
+          t compile (`docs/try_local_system.md`).
+      46 -- On the development machine (Docker Desktop on WSL2, 10 GB), t
+         -he build could not complete: compiling                         
+      47 -  `diesel` exceeded a 9 GB container limit. Allow Docker more m
+         -emory than that.                                               
+      46 +- On the development machine the build could not complete: comp
+         +iling `diesel` exceeded the 9 GB                               
+      47 +  memory available to Docker. Whether the router builds with th
+         +is change is pending the hosted check                          
+      48 +  (`.github/workflows/tmp-router-check.yml`), which has not run
+         + yet.                                                          
+      49  - No build containing this change has completed yet, so it is n
+          ot known whether the integration
+      50    compiles.
+      51 
+
+● Background command "Run the bundled maintenance-window unit tests in Docker"
+  completed (exit code 0)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All 46 tests passed (exit 0). Recording that in the README:
+
+● Update(README.md)
+  ⎿  Added 1 line, removed 1 line
+      13 
+      14  | Check | Result |
+      15  |---|---|
+      16 -| 46 unit tests of the routing module (`scripts/test-maintenanc
+         -e-windows.sh`) | **Not yet run from the bundled repository harn
+         -ess.** An identical copy of the harness, run outside the reposi
+         -tory during development, passed 46 of 46. |                    
+      16 +| 46 unit tests of the routing module (`scripts/test-maintenanc
+         +e-windows.sh`) | **Passed, 46 of 46** (2026-12-12), run with `b
+         +ash scripts/test-maintenance-windows.sh` from the bundled repos
+         +itory harness. This covers the pure module only, not the router
+         + integration. |                                                
+      17  | Router build containing the change | **Not verified. The rout
+          er integration has not been compiled.** A local build ran out o
+          f memory while compiling `diesel` (9 GB limit). A temporary hos
+          ted check, `.github/workflows/tmp-router-check.yml`, runs `carg
+          o check -p router --lib` when this branch is pushed; it has not
+           run yet. |
+      18  | Demo against a running router | **Not run.** No router build
+          containing this change has completed, and the demo script has n
+          ot been written yet. |
+      19 
+
+● Now the four outstanding API details. First, PaymentsRequest:
+
+  Searched for 1 pattern, read 2 files, ran 4 shell commands (ctrl+o to expand)
+
+● The harness passed 46/46 and the doc fixes and README test status are done.
+  I'm now checking the decision-engine cutover flag, payment request fields and
+  connector eligibility. · summary
+
+  Searched for 3 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Decision-engine routing is off under docker_compose.toml (no [open_router]
+  section, so Settings' #[serde(default)] applies), so activation takes the
+  Hyperswitch path. Now PaymentsRequest:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Every PaymentsRequest field is optional at the serde level, so required fields
+  are enforced by the create operation's validation. I'm looking at the
+  existing working example next. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The explore script (tracked upstream, last changed in faf260aef) uses the same
+  flow. Now connector eligibility for fauxpay/stripe_test under
+  docker_compose.toml:
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● No fauxpay or stripe_test filter exists in docker_compose.toml, so eligibility
+  falls back to the default filter, which only constrains Apple Pay. Next I'm
+  checking auth validation for the dummy connectors. · summary
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● The dummy connector approves 4242424242424242 without 3DS, per
+  utils.rs:301-306. I'm checking next that the config cache gets invalidated
+  when the config changes, since the demo depends on it. · summary
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● Config inserts, updates and deletes each invalidate the cache via
+  redact_from_redis_and_publish or publish_and_redact in configs.rs. I'm
+  checking where payment create enforces its required fields next. · summary
+
+  Ran 6 shell commands (ctrl+o to expand)
+
+● All four outstanding details are traced to source and the cleanup routes are
+  confirmed. I'm now reading the explore script's merchant and API-key calls so
+  the demo can reuse their request bodies. · summary
+
+  Ran 3 shell commands (ctrl+o to expand)
+● I have what I need. Writing the demo script, which will not be run:
+
+● Write(scripts\maintenance-window-demo.sh)
+  ⎿  Wrote 190 lines to scripts\maintenance-window-demo.sh
+       1 #!/usr/bin/env bash
+       2 # Demo: connector maintenance windows against a locally running
+         router built from this branch.
+       3 #
+       4 # STATUS: written from the source, NEVER RUN. No router build co
+         ntaining this change has
+       5 # completed yet, so this script has not been executed against on
+         e.
+       6 #
+       7 # Needs: a router built from this branch, using config/docker_co
+     … +184 lines (~8 KB) (ctrl+o to expand)
+
+● Checking the /health route, then a syntax-only parse (bash -n, which doesn't
+  execute anything):
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The README now has no CR characters. The Edit tool seems to have rewritten the
+  whole file with LF endings. Checking whether Git sees anything beyond the
+  intended lines:
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Git reports the README working copy is still CRLF (w/crlf). Git Bash's grep
+  strips CRs, so my CR count was wrong. Redoing the comparison without
+  stripping:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The README's upstream section is unchanged and both new scripts use LF line
+  endings. I'm correcting the two README lines that still say the demo script
+  hasn't been written, since it exists now but hasn't been run. · summary
+
+● Update(README.md)
+  ⎿  Added 1 line, removed 1 line
+      15  |---|---|
+      16  | 46 unit tests of the routing module (`scripts/test-maintenanc
+          e-windows.sh`) | **Passed, 46 of 46** (2026-12-12), run with `b
+          ash scripts/test-maintenance-windows.sh` from the bundled repos
+          itory harness. This covers the pure module only, not the router
+           integration. |
+      17  | Router build containing the change | **Not verified. The rout
+          er integration has not been compiled.** A local build ran out o
+          f memory while compiling `diesel` (9 GB limit). A temporary hos
+          ted check, `.github/workflows/tmp-router-check.yml`, runs `carg
+          o check -p router --lib` when this branch is pushed; it has not
+           run yet. |
+      18 -| Demo against a running router | **Not run.** No router build 
+         -containing this change has completed, and the demo script has n
+         -ot been written yet. |                                         
+      18 +| Demo against a running router | **Not run.** `scripts/mainten
+         +ance-window-demo.sh` is written from the source but has never b
+         +een executed, because no router build containing this change ha
+         +s completed. |                                                 
+      19 
+      20  ## Run the unit tests (one command; Docker only, no router buil
+          d)
+      21 
+
+● Update(README.md)
+  ⎿  Added 4 lines, removed 1 line
+      49  - No build containing this change has completed yet, so it is n
+          ot known whether the integration
+      50    compiles.
+      51 
+      52 -A scripted demo will be added once the API calls it needs are v
+         -erified against the source.                                    
+      52 +Once a router built from this branch is running, `bash scripts/
+         +maintenance-window-demo.sh` (needs                             
+      53 +`curl` and `jq`) creates a throwaway merchant with two dummy co
+         +nnectors and priority routing, makes                           
+      54 +four payments with and without maintenance windows, prints whic
+         +h connector took each one, and then                            
+      55 +deletes what the API allows. It has not been run yet.          
+      56 
+      57  ## Configure maintenance windows
+      58 
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The README's upstream part is still byte-identical, git diff --check is clean,
+  and the Rust numstat is unchanged. One last check for statements elsewhere
+  that are now stale:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The harness run passed 46 of 46. Both documentation corrections are made. I
+  traced all four outstanding API details to source and wrote
+  scripts/maintenance-window-demo.sh, which I have not run.
+
+  I did nothing else: no Clippy, router build, Docker Compose, other tests, demo
+  run, cache or volume deletion, Rust changes, staging, commits or pushes.
+
+  Test result
+
+  bash scripts/test-maintenance-windows.sh exited 0: 46 passed, 0 failed.
+  - The build was reused, not recompiled. There were no "Compiling" lines and it
+    finished in 2.7 s. Cargo reused the build kept in the hs-mw-target cache
+    volume from the earlier development runs, because the source files are
+    unchanged. The test binary itself ran fresh.
+  - One warning: a future-incompatibility notice for the dependency
+    num-bigint-dig v0.8.4. It is not from our code.
+  - Full log: C:\Users\Lenovo\AppData\Local\Temp\claude\s\364184171825\scratchpa
+    d\harness_run.log
+
+  Changes since your last review
+
+  The complete combined diff is in C:\Users\Lenovo\AppData\Local\Temp\claude\s\3
+  64184171825\scratchpad\deliverables_v2.diff (407 lines). Below are only the
+  changes since the version you reviewed. IMPLEMENTATION_PLAN.md and
+  scripts/test-maintenance-windows.sh are unchanged.
+
+  DECISIONS.md:
+  -- **Retry storms:** accounts in maintenance stop receiving auto-retries when
+  an alternative exists.
+  +- **Retries into known maintenance:** an account in a maintenance window is
+  excluded from the
+  +  auto-retry list when another usable connector remains. This does not
+  address retry storms in
+  +  general (no rate limits, back-off or health tracking).
+
+  README.md (82 added lines in total; the upstream 277 lines are still
+  byte-identical, and the file stays CRLF):
+  -| ... | **Not yet run from the bundled repository harness.** An identical
+  copy of the harness, run outside the repository during development, passed 46
+  of 46. |
+  +| ... | **Passed, 46 of 46** (2026-12-12), run with `bash
+  scripts/test-maintenance-windows.sh` from the bundled repository harness. This
+  covers the pure module only, not the router integration. |
+  -| ... | **Not run.** No router build containing this change has completed,
+  and the demo script has not been written yet. |
+  +| ... | **Not run.** `scripts/maintenance-window-demo.sh` is written from the
+  source but has never been executed, because no router build containing this
+  change has completed. |
+
+  -- On the development machine (Docker Desktop on WSL2, 10 GB), the build could
+  not complete: compiling
+  -  `diesel` exceeded a 9 GB container limit. Allow Docker more memory than
+  that.
+  +- On the development machine the build could not complete: compiling `diesel`
+  exceeded the 9 GB
+  +  memory available to Docker. Whether the router builds with this change is
+  pending the hosted check
+  +  (`.github/workflows/tmp-router-check.yml`), which has not run yet.
+
+  -A scripted demo will be added once the API calls it needs are verified
+  against the source.
+  +Once a router built from this branch is running, `bash
+  scripts/maintenance-window-demo.sh` (needs
+  +`curl` and `jq`) creates a throwaway merchant with two dummy connectors and
+  priority routing, makes
+  +four payments with and without maintenance windows, prints which connector
+  took each one, and then
+  +deletes what the API allows. It has not been run yet.
+  You didn't ask for the demo row and the last paragraph to change. Once the
+  script existed, though, "has not been written yet" was no longer true, so I
+  corrected those two places. Both still say the demo has not been run.
+
+  scripts/maintenance-window-demo.sh (new, 190 lines, LF):
+  #!/usr/bin/env bash
+  # Demo: connector maintenance windows against a locally running router built
+  from this branch.
+  #
+  # STATUS: written from the source, NEVER RUN. No router build containing this
+  change has
+  # completed yet, so this script has not been executed against one.
+  #
+  # Needs: a router built from this branch, using config/docker_compose.toml or
+  a config with the
+  # same dummy-connector and [open_router] settings (see the README), plus curl
+  and jq.
+  # The prebuilt upstream images do NOT contain this change, so against them the
+  demo would show
+  # no maintenance-window effect (payments 2 and 3 below would then report
+  FAIL).
+  #
+  # What it does, in a fresh merchant created for this run only:
+  #   1. Creates a merchant (default profile), an API key, and two dummy
+  connector accounts:
+  #      fauxpay and stripe_test.
+  #   2. Creates and activates priority routing [fauxpay, stripe_test].
+  #   3. Makes four card payments and prints the connector that processed each:
+  #        a. no maintenance config                       -> expect fauxpay
+  #        b. fauxpay in a maintenance window              -> expect stripe_test
+  (demoted)
+  #        c. both accounts in a maintenance window        -> expect fauxpay
+  (original order kept)
+  #        d. maintenance config deleted                   -> expect fauxpay
+  #   4. Cleans up what the API can delete, and lists what it cannot.
+  #
+  # The window is computed from this machine's UTC clock; the router uses its
+  own clock, so the two
+  # must agree to within a couple of minutes.
+  #
+  # Usage:  bash scripts/maintenance-window-demo.sh
+  # Env:    HS_BASE_URL       (default http://localhost:8080)
+  #         HS_ADMIN_API_KEY  (default test_admin, the dev key in
+  config/docker_compose.toml)
+  set -euo pipefail
+
+  BASE_URL="${HS_BASE_URL:-http://localhost:8080}"
+  ADMIN_KEY="${HS_ADMIN_API_KEY:-test_admin}"
+
+  for tool in curl jq; do
+    command -v "$tool" >/dev/null || { echo "error: $tool is required" >&2; exit
+  1; }
+  done
+
+  # A new merchant per run, so repeated runs never touch earlier data or other
+  merchants.
+  MERCHANT_ID="mw_demo_$(date -u +%Y%m%d%H%M%S)_${RANDOM}"
+
+  PROFILE_ID="" API_KEY="" KEY_ID="" FAUXPAY_MCA="" STRIPE_TEST_MCA=""
+  ROUTING_ID=""
+  CONFIG_KEY="" CONFIG_CREATED=false MERCHANT_CREATED=false
+  PAYMENT_IDS=()
+  FAILURES=0
+
+  # call METHOD PATH AUTH_HEADER [JSON_BODY] -> prints the response body; fails
+  on a non-2xx status.
+  call() {
+    local method="$1" path="$2" auth="$3" body="${4:-}" out status
+    if [ -n "$body" ]; then
+      out=$(curl -sS -X "$method" "$BASE_URL$path" -H 'Content-Type:
+  application/json' \
+        -H "$auth" -d "$body" -w $'\n%{http_code}')
+    else
+      out=$(curl -sS -X "$method" "$BASE_URL$path" -H "$auth" -w
+  $'\n%{http_code}')
+    fi
+    status="${out##*$'\n'}"
+    out="${out%$'\n'*}"
+    if [ "${status:0:1}" != "2" ]; then
+      echo "error: $method $path returned HTTP $status: $out" >&2
+      return 1
+    fi
+    printf '%s' "$out"
+  }
+
+  admin() { call "$1" "$2" "Authorization: admin-api-key=$ADMIN_KEY" "${3:-}"; }
+  merchant() { call "$1" "$2" "api-key: $API_KEY" "${3:-}"; }
+
+  cleanup() {
+    set +e
+    echo
+    echo "== Cleanup"
+    if $CONFIG_CREATED; then
+      admin DELETE "/configs/$CONFIG_KEY" >/dev/null && echo "deleted config
+  $CONFIG_KEY"
+    fi
+    for mca in "$FAUXPAY_MCA" "$STRIPE_TEST_MCA"; do
+      [ -n "$mca" ] || continue
+      admin DELETE "/account/$MERCHANT_ID/connectors/$mca" >/dev/null && echo
+  "deleted connector account $mca"
+    done
+    if [ -n "$KEY_ID" ]; then
+      admin DELETE "/api_keys/$MERCHANT_ID/$KEY_ID" >/dev/null && echo "revoked
+  API key $KEY_ID"
+    fi
+    if $MERCHANT_CREATED; then
+      admin DELETE "/accounts/$MERCHANT_ID" >/dev/null && echo "deleted merchant
+  account $MERCHANT_ID"
+    fi
+    echo
+    echo "Not deleted (the API has no delete for these, or the merchant delete
+  does not remove them):"
+    [ -n "$PROFILE_ID" ] && echo "  - business profile $PROFILE_ID"
+    [ -n "$ROUTING_ID" ] && echo "  - routing algorithm $ROUTING_ID (still
+  recorded as the profile's active algorithm)"
+    [ ${#PAYMENT_IDS[@]} -gt 0 ] && echo "  - payments and their attempts:
+  ${PAYMENT_IDS[*]}"
+    echo "  These belong only to merchant $MERCHANT_ID, created for this run."
+  }
+  trap cleanup EXIT
+
+  hhmm() { printf '%02d:%02d' $(( ($1 + 1440) % 1440 / 60 )) $(( ($1 + 1440) %
+  1440 % 60 )); }
+
+  windows_json() { # windows_json MCA_ID... -> config value covering the current
+  UTC minute
+    local now start end
+    now=$(( 10#$(date -u +%H) * 60 + 10#$(date -u +%M) ))
+    start=$(hhmm $(( now - 2 )))
+    end=$(hhmm $(( now + 10 )))
+    printf '%s\n' "$@" | jq -R . | jq -sc --arg s "$start" --arg e "$end" \
+      '{windows: map({merchant_connector_id: ., start_utc: $s, end_utc: $e})}'
+  }
+
+  pay() { # pay LABEL EXPECTED_CONNECTOR
+    local label="$1" expected="$2" resp connector result
+    resp=$(merchant POST /payments "$(jq -n --arg profile "$PROFILE_ID" '{
+      amount: 1000, currency: "USD", confirm: true, capture_method: "automatic",
+      profile_id: $profile, payment_method: "card", payment_method_type:
+  "credit",
+      payment_method_data: {card: {card_number: "4242424242424242",
+  card_exp_month: "03",
+        card_exp_year: "2030", card_holder_name: "Demo Customer", card_cvc:
+  "737"}},
+      billing: {address: {line1: "1 Demo St", city: "San Francisco", zip:
+  "94122",
+        country: "US", first_name: "Demo", last_name: "Customer"}}
+    }')")
+    PAYMENT_IDS+=("$(jq -r .payment_id <<<"$resp")")
+    connector=$(jq -r '.connector // "none"' <<<"$resp")
+    if [ "$connector" = "$expected" ]; then result=PASS; else result=FAIL;
+  FAILURES=$((FAILURES + 1)); fi
+    printf '%-48s connector=%-12s expected=%-12s status=%s attempts=%s  %s\n'
+  "$label" \
+      "$connector" "$expected" "$(jq -r .status <<<"$resp")" "$(jq -r
+  .attempt_count <<<"$resp")" "$result"
+  }
+
+  echo "== Router at $BASE_URL"
+  curl -sS -f "$BASE_URL/health" >/dev/null || { echo "error: router not
+  reachable" >&2; exit 1; }
+
+  echo "== Setup (merchant $MERCHANT_ID)"
+  resp=$(admin POST /accounts "$(jq -n --arg id "$MERCHANT_ID" \
+    '{merchant_id: $id, merchant_name: "Maintenance window demo"}')")
+  MERCHANT_CREATED=true
+  PROFILE_ID=$(jq -r '.default_profile // empty' <<<"$resp")
+  [ -n "$PROFILE_ID" ] || { echo "error: no default_profile in merchant
+  response" >&2; exit 1; }
+
+  resp=$(admin POST "/api_keys/$MERCHANT_ID" \
+    '{"name": "maintenance window demo", "expiration": "never"}')
+  API_KEY=$(jq -r .api_key <<<"$resp")
+  KEY_ID=$(jq -r .key_id <<<"$resp")
+
+  create_connector() { # create_connector NAME -> merchant_connector_id
+    merchant POST "/account/$MERCHANT_ID/connectors" "$(jq -n --arg name "$1"
+  --arg profile "$PROFILE_ID" '{
+      connector_type: "payment_processor", connector_name: $name,
+  connector_label: ($name + "_mw_demo"),
+      profile_id: $profile, test_mode: true, disabled: false,
+      connector_account_details: {auth_type: "HeaderKey", api_key: "dummy_key"},
+      payment_methods_enabled: [{payment_method: "card", payment_method_types:
+  [{
+        payment_method_type: "credit", card_networks: ["Visa", "Mastercard"],
+        minimum_amount: 100, maximum_amount: 99999999,
+        recurring_enabled: true, installment_payment_enabled: false}]}]
+    }')" | jq -r .merchant_connector_id
+  }
+  FAUXPAY_MCA=$(create_connector fauxpay)
+  STRIPE_TEST_MCA=$(create_connector stripe_test)
+  echo "connector accounts: fauxpay=$FAUXPAY_MCA stripe_test=$STRIPE_TEST_MCA"
+
+  resp=$(merchant POST /routing "$(jq -n --arg profile "$PROFILE_ID" \
+    --arg a "$FAUXPAY_MCA" --arg b "$STRIPE_TEST_MCA" '{
+      name: "mw demo priority", description: "fauxpay first, then stripe_test",
+      profile_id: $profile,
+      algorithm: {type: "priority", data: [
+        {connector: "fauxpay", merchant_connector_id: $a},
+        {connector: "stripe_test", merchant_connector_id: $b}]}
+    }')")
+  ROUTING_ID=$(jq -r .id <<<"$resp")
+  merchant POST "/routing/$ROUTING_ID/activate" '{}' >/dev/null
+  echo "priority routing $ROUTING_ID active: fauxpay, stripe_test"
+
+  CONFIG_KEY="connector_maintenance_windows_$PROFILE_ID"
+
+  echo
+  echo "== Payments"
+  pay "a. no maintenance config" fauxpay
+
+  value=$(windows_json "$FAUXPAY_MCA")
+  admin POST /configs/ "$(jq -n --arg k "$CONFIG_KEY" --arg v "$value" '{key:
+  $k, value: $v}')" >/dev/null
+  CONFIG_CREATED=true
+  echo "   config: $value"
+  pay "b. fauxpay in maintenance" stripe_test
+
+  value=$(windows_json "$FAUXPAY_MCA" "$STRIPE_TEST_MCA")
+  admin POST "/configs/$CONFIG_KEY" "$(jq -n --arg v "$value" '{value: $v}')"
+  >/dev/null
+  echo "   config: $value"
+  pay "c. both in maintenance (original order kept)" fauxpay
+
+  admin DELETE "/configs/$CONFIG_KEY" >/dev/null
+  CONFIG_CREATED=false
+  pay "d. config deleted" fauxpay
+
+  echo
+  if [ "$FAILURES" -eq 0 ]; then
+    echo "== Result: all 4 payments went to the expected connector"
+  else
+    echo "== Result: $FAILURES of 4 payments went to an unexpected connector"
+  >&2
+    exit 1
+  fi
+  The only check I ran on it was bash -n, which parses the script without
+  executing it. It passed.
+
+  Source references for the four details
+
+  Detail: PaymentsRequest required fields
+  Finding: The v1 request is at crates/api_models/src/payments.rs:1249-1768
+    and rejects unknown fields. Every field is optional when the JSON is
+    parsed. The create operation then requires currency and amount
+    (crates/router/src/core/payments/operations/payment_create.rs:2117-2118,
+    also :1360). The demo's payment body is the one upstream's
+    scripts/hyperswitch-explore.sh:1396-1428 sends, without customer_id, so no
+    customer record is created. The card 4242424242424242 succeeds without 3DS
+    on the dummy connector
+    (crates/router/src/routes/dummy_connector/utils.rs:301-306).
+  ────────────────────────────────────────
+  Detail: fauxpay / stripe_test eligibility
+  Finding: These names map to DummyConnector2 and DummyConnector4
+    (crates/common_enums/src/connector_enums.rs:44-55), which exist only with
+    the dummy_connector feature. Their auth must be HeaderKey
+    (crates/router/src/core/connector_validation.rs:60-71 →
+    crates/hyperswitch_connectors/src/connectors/dummyconnector/transformers.rs:
+  240-249).
+    config/docker_compose.toml has [dummy_connector] enabled = true (line
+    637), the dummy connector's base URL (line 299), and dummyconnector in
+    [connectors.supported] cards (line 488). It has no pm_filters entry for
+    either name. The eligibility code therefore falls back to
+    [pm_filters.default] (crates/kgraph_utils/src/mca.rs:836-840), and that
+    section (docker_compose.toml:452-453) only restricts apple_pay. That
+    leaves only each connector account's own payment_methods_enabled. This is
+    a reading of the source, not a run.
+  ────────────────────────────────────────
+  Detail: v1 connector-create response
+  Finding: create_connector returns
+    api_models::admin::MerchantConnectorResponse
+    (crates/router/src/core/admin.rs:2774-2779). In a v1 build that is the
+    #[cfg(feature = "v1")] struct at crates/api_models/src/admin.rs:1785-1788;
+    it has merchant_connector_id at line 1802. The struct at line 1702 is the
+    v2 one.
+  ────────────────────────────────────────
+  Detail: Activation response
+  Finding: The route handler is crates/router/src/routes/routing.rs:155-195,
+    and the core function link_routing_config is at
+    crates/router/src/core/routing.rs:1119-1125. It returns
+    RoutingDictionaryRecord (crates/api_models/src/routing.rs:844, fields id,
+    profile_id, name, ...) at crates/router/src/core/routing.rs:1599-1601.
+    Re-activating the same algorithm returns "Algorithm is already active"
+    (:1538-1545); the demo avoids this by creating a new one each run. The
+    decision-engine path (:1533-1535) is not used in dev: docker_compose.toml
+    has no [open_router] section, so both of its flags default to false
+    (crates/router/src/configs/settings.rs:82-84, :195, :436-439; checked in
+    crates/router/src/core/payments/routing/utils.rs:2323-2333).
+
+  Other facts the demo relies on
+  - Config changes take effect immediately. Creating, updating and deleting a
+    config each clear the cached value (crates/storage_impl/src/configs.rs:83,
+    :96, :161). This matters because "no config" is also cached, by
+    find_config_by_key_optional (configs.rs:107-131).
+  - The health route exists at crates/router/src/routes/app.rs:815-817.
+
+  Cleanup
+  - The demo deletes, admin key unless noted:
+    - the config;
+    - both connector accounts (app.rs:2259-2263;
+      crates/router/src/routes/admin.rs:962-963);
+    - the API key (app.rs:2518-2521, admin key accepted);
+    - the merchant (app.rs:2206-2210).
+  - The demo cannot delete, and prints at the end:
+    - the business profile;
+    - the routing algorithm, because there is no delete endpoint;
+    - the payments and their attempts.
+
+    All of these belong only to that run's merchant.
+
+  Still unverified
+
+  - Nothing in the demo has run against a router. Whether eligibility actually
+    passes for a Visa card is a reading of the source only. That includes
+    card-network matching against the connector account's card_networks.
+  - Clock agreement. The window comes from the host's UTC clock, with 2 minutes
+    of slack before and 10 after. The router uses the container's clock.
+  - Line endings after checkout. The new scripts are LF. With
+    core.autocrlf=true, a Windows clone would check them out as CRLF, and bash
+    would then fail on them. Upstream's own scripts have the same exposure. A
+    one-line *.sh text eol=lf rule in a .gitattributes would prevent this; I
+    haven't added it.
+
+  git status
+
+   M README.md                                          (+82)
+   M crates/router/src/core/payments.rs                 (+118 -3, unchanged)
+   M crates/router/src/core/payments/routing.rs         (+2, unchanged)
+   M crates/router/src/core/payments/routing/tests.rs   (+1, unchanged)
+  ?? .claude/
+  ?? .github/workflows/tmp-router-check.yml
+  ?? DECISIONS.md
+  ?? IMPLEMENTATION_PLAN.md
+  ?? crates/router/src/core/payments/routing/maintenance_window.rs
+  ?? crates/router/src/core/payments/routing/tests/maintenance_window.rs
+  ?? scripts/maintenance-window-demo.sh
+  ?? scripts/test-maintenance-windows.sh
+
+  I've stopped here for your review.
+
+> Make only these two final corrections:
+
+  1. Add targeted LF rules in the root .gitattributes for:
+     - scripts/test-maintenance-windows.sh
+     - scripts/maintenance-window-demo.sh
+
+  Do not apply LF rules globally to every shell script.
+
+  2. Correct the README's development configuration wording so it accurately
+  reflects that config/docker_compose.toml enables the dummy connector and does
+  not define an [open_router] section; the relevant flags default to false.
+
+  Do not change Rust files or the demo script logic. Do not run Docker, tests,
+  builds, or the demo. Do not stage, commit, or push.
+
+  Show me the exact diff and updated Git status, then stop.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(README.md)
+  ⎿  Added 6 lines
+      49  - No build containing this change has completed yet, so it is n
+          ot known whether the integration
+      50    compiles.
+      51 
+      52 +`docker-compose-development.yml` starts the router with `config
+         +/docker_compose.toml`. That config                             
+      53 +enables the dummy connector (`[dummy_connector] enabled = true`
+         +), which provides the `fauxpay` and                            
+      54 +`stripe_test` connectors used by the demo. It has no `[open_rou
+         +ter]` section, so                                              
+      55 +`static_routing_enabled` and `dynamic_routing_enabled` default 
+         +to false and routing decisions stay                            
+      56 +in Hyperswitch rather than the external decision engine.       
+      57 +                                                               
+      58  Once a router built from this branch is running, `bash scripts/
+          maintenance-window-demo.sh` (needs
+      59  `curl` and `jq`) creates a throwaway merchant with two dummy co
+          nnectors and priority routing, makes
+      60  four payments with and without maintenance windows, prints whic
+          h connector took each one, and then
+
+● Now the .gitattributes rules. The file's last line has no trailing newline and
+  line 1 is CRLF, so I'm appending with CRLF to match:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● I made both corrections. Nothing else changed: no Rust files, no demo-script
+  logic, no Docker, tests, builds or demo runs, and nothing staged, committed or
+  pushed.
+
+  Exact diff
+
+  .gitattributes
+  @@ -1,2 +1,4 @@
+   * text=auto
+  -*.patch text eol=lf
+  \ No newline at end of file
+  +*.patch text eol=lf
+  +scripts/test-maintenance-windows.sh text eol=lf
+  +scripts/maintenance-window-demo.sh text eol=lf
+  The *.patch line shows as removed and re-added only because the upstream file
+  had no newline at the end, and appending lines adds one. The rule itself is
+  unchanged.
+
+  git check-attr shows the rules apply only to the two named scripts:
+  - Both scripts report text: set and eol: lf.
+  - Other scripts are unaffected; for example scripts/setup.sh still reports
+    text: auto, eol: unspecified.
+
+  README.md: one paragraph added before the demo paragraph, in "Running the
+  router with this change":
+  +`docker-compose-development.yml` starts the router with
+  `config/docker_compose.toml`. That config
+  +enables the dummy connector (`[dummy_connector] enabled = true`), which
+  provides the `fauxpay` and
+  +`stripe_test` connectors used by the demo. It has no `[open_router]` section,
+  so
+  +`static_routing_enabled` and `dynamic_routing_enabled` default to false and
+  routing decisions stay
+  +in Hyperswitch rather than the external decision engine.
+  +
+   Once a router built from this branch is running, `bash
+  scripts/maintenance-window-demo.sh` (needs
+  The upstream README content is still byte-identical, the working copy stays
+  CRLF, and git diff --check passes.
+
+  Updated Git status
+
+   M .gitattributes                                     (+3 -1)
+   M README.md                                          (+88)
+   M crates/router/src/core/payments.rs                 (+118 -3, unchanged)
+   M crates/router/src/core/payments/routing.rs         (+2, unchanged)
+   M crates/router/src/core/payments/routing/tests.rs   (+1, unchanged)
+  ?? .claude/
+  ?? .github/workflows/tmp-router-check.yml
+  ?? DECISIONS.md
+  ?? IMPLEMENTATION_PLAN.md
+  ?? crates/router/src/core/payments/routing/maintenance_window.rs
+  ?? crates/router/src/core/payments/routing/tests/maintenance_window.rs
+  ?? scripts/maintenance-window-demo.sh
+  ?? scripts/test-maintenance-windows.sh
+
+> Proceed with the final Git submission.
+
+  1. Run git status and inspect the complete diff, including all untracked
+  files.
+  2. Confirm that only the intended assignment files are included:
+     - Rust implementation and tests
+     - .claude/ skill and harness
+     - .github/workflows/tmp-router-check.yml
+     - README.md, DECISIONS.md, IMPLEMENTATION_PLAN.md
+     - .gitattributes
+     - scripts/test-maintenance-windows.sh
+     - scripts/maintenance-window-demo.sh
+  3. Exclude unrelated files, temporary logs, scratchpad files and generated
+  artifacts.
+  4. Check git config user.email. If it is not a GitHub noreply address, STOP
+  before committing and tell me. Do not publish my regular email.
+  5. If the email is already a noreply address, stage the intended files, show
+  me the staged summary, and create one commit with message:
+     feat(router): add connector maintenance window routing
+  6. Verify the commit contents and branch status.
+  7. Push feature/custom-routing to origin.
+
+  I explicitly authorize staging, committing and pushing, subject to the email
+  safeguard above.
+
+  After pushing, report the commit hash, pushed branch, GitHub Actions workflow
+  status/link if available, and any errors. Do not claim the router build
+  passed until the hosted check actually completes. Do not run another local
+  router build.
+
+● Doing the read-only checks first (status, file list, artifacts), then the
+  email safeguard. I won't print the address.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Every file on your list checks out, with no logs, scratchpad files or build
+  output among them. I'm now scanning for personal paths, emails and secrets,
+  checking ignored files under .claude/, and running the email safeguard next.
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The commit email is a non-GitHub address set in your global Git config, so
+  I've stopped before staging. My scan also aborted because grep failed under
+  those flags, so I'm re-running it properly now. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Nothing is staged, committed or pushed: your Git email is not a GitHub noreply
+  address, so I stopped there as you instructed.
+
+  What I checked before stopping:
+  - Files: every changed or untracked file is on your list, and nothing else is.
+    That is the 5 modified tracked files, the 9 files in the .claude/ skill and
+    harness, the workflow, DECISIONS.md, IMPLEMENTATION_PLAN.md, the 2 new Rust
+    files and the 2 scripts. The harness Cargo.lock is the bundled copy, not
+    build output.
+  - Leftovers: there are no logs, scratchpad copies, diffs, backups or target/
+    output, and nothing ignored under .claude/ or scripts/.
+  - Personal data: none of the new or changed files, and nothing in the tracked
+    diff, contains your email or a personal Windows path. My first scan crashed,
+    so I ran it again, and this result comes from the second run.
+  - Email: git config user.email is set in your global config and is not a
+    @users.noreply.github.com address. I haven't printed it.
+
+  Setting a noreply address for this repository only (your global config stays
+  as it is):
+  git config user.email "<id>+shahidpeerzade@users.noreply.github.com"
+  GitHub shows the exact address under Settings → Emails, with "Keep my email
+  addresses private" turned on. I can't look up the numeric ID part, so it needs
+  to come from you.
+
+  Should I set this repository's Git email to the noreply address you provide,
+  then stage the files, make the commit, and push feature/custom-routing to
+  origin?
